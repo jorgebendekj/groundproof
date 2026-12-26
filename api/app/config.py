@@ -20,8 +20,12 @@ class Settings(BaseSettings):
     hansen_base_url: str = "https://storage.googleapis.com/earthenginepartners-hansen"
     hansen_tree_cover_pct: int = 30       # tree-cover-2000 threshold that counts as forest baseline
     hansen_min_loss_ha: float = 0.09      # about one 30 m pixel
+    pc_subscription_key: str = ""         # optional: higher Planetary Computer rate limits
+    forest_gate: bool = True              # real imagery: only flag pixels that were forest at the cut-off (Hansen)
+    imagery_workers: int = 8              # parallel scene reads in stac mode
     imagery_mode: str = "offline"         # offline | stac
-    stac_url: str = "https://planetarycomputer.microsoft.com/api/stac/v1"
+    stac_url: str = "https://earth-search.aws.element84.com/v1"   # Sentinel-2 L2A COGs, public, no key
+    stac_url_s1: str = "https://planetarycomputer.microsoft.com/api/stac/v1"   # Sentinel-1 RTC (anonymous SAS token)
     gee_service_account_json: str = ""
     firms_map_key: str = ""
     # Commercial tasking: off by default, budget capped, human approval required.

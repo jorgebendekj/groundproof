@@ -137,15 +137,42 @@ class HansenAdapter:
         m = re.search(r"GFC-(\d{4})", self.version)
         return int(m.group(1)) if m else 2023
 
-    def _read(self, layer: str, tile: str, bounds: tuple[float, float, float, float]) -> tuple[Any, Any]:
+    def _read(self, layer: str, tile: str, bounds: tuple[float, float, float, float],
+              out_shape: tuple[int, int] | None = None) -> tuple[Any, Any]:
         import rasterio
+        from rasterio.enums import Resampling
         from rasterio.windows import from_bounds
         url = f"/vsicurl/{self.base}/Hansen_{self.version}_{layer}_{tile}.tif"
         with rasterio.Env(GDAL_HTTP_MAX_RETRY=3, GDAL_HTTP_RETRY_DELAY=1, CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif",
                           GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_HTTP_TIMEOUT=30), rasterio.open(url) as ds:
             w = from_bounds(*bounds, transform=ds.transform).round_offsets().round_lengths()
             w = rasterio.windows.Window(w.col_off, w.row_off, max(1, w.width), max(1, w.height))
+            if out_shape:
+                return ds.read(1, window=w, out_shape=out_shape, resampling=Resampling.nearest), ds.window_transform(w)
             return ds.read(1, window=w), ds.window_transform(w)
+
+    def forest_mask(self, aoi: Any, grid: int) -> Any:
+        """grid x grid bool mask over the plot bounding box: was this pixel forest at the cut-off date?
+        (>= tree-cover threshold in 2000 and no loss recorded 2001-2020). Used to stop seasonal crop swings on
+        land that was already agricultural from being reported as post-2020 deforestation."""
+        import numpy as np
+        minx, miny, maxx, maxy = aoi.bounds
+        if aoi.geom_type == "Point" or maxx - minx < 1e-6 or maxy - miny < 1e-6:
+            minx, miny, maxx, maxy = minx - 0.0005, miny - 0.0005, maxx + 0.0005, maxy + 0.0005
+        out = np.zeros((grid, grid), bool)
+        for top, left in hansen_tiles(minx, miny, maxx, maxy):
+            b = (max(minx, left), max(miny, top - 10), min(maxx, left + 10), min(maxy, top))
+            if b[0] >= b[2] or b[1] >= b[3]:
+                continue
+            c0, c1 = round((b[0] - minx) / (maxx - minx) * grid), round((b[2] - minx) / (maxx - minx) * grid)
+            r0, r1 = round((maxy - b[3]) / (maxy - miny) * grid), round((maxy - b[1]) / (maxy - miny) * grid)
+            if c1 <= c0 or r1 <= r0:
+                continue
+            tile = _tile_name(top, left)
+            ly, _ = self._reader("lossyear", tile, b, (r1 - r0, c1 - c0))
+            tc, _ = self._reader("treecover2000", tile, b, (r1 - r0, c1 - c0))
+            out[r0:r1, c0:c1] = (tc >= self.tc_min) & ~((ly >= 1) & (ly < POST_CUTOFF_FIRST_LOSSYEAR))
+        return out
 
     def check(self, plot_key: str, geometry: dict[str, Any], props: dict[str, Any]) -> CutoffResult:
         import numpy as np

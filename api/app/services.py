@@ -2,16 +2,18 @@
 from __future__ import annotations
 
 from datetime import date, datetime, time
+from typing import Any
 
 from shapely.geometry import shape
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import ALGORITHM_VERSION, storage
-from .adapters.base import TimeWindow
+from .adapters.base import NotConfigured, TimeWindow
 from .adapters.cutoff import get_cutoff_adapter
 from .adapters.iceye import BudgetExceeded, ICEYEMockAdapter, TaskingDisabled
 from .adapters.sentinel import Sentinel1Adapter, Sentinel2Adapter
+from .adapters.synthetic import GRID
 from .analytics.monitoring import run_detectors
 from .analytics.raster import ndvi_rgb, write_png
 from .config import get_settings
@@ -56,6 +58,27 @@ def recompute_status(db: Session, plot: Plot, run: CheckRun, user: User | None =
     return res
 
 
+def fetch_assets(adapter: Any, items: list[dict[str, Any]], aoi: Any) -> list[Any]:
+    """Read scenes (in parallel for real imagery). Individual failures are skipped; total failure is an error,
+    so a broken data source can never look like 'no clearing found'."""
+    if adapter.mode != "stac":
+        return [adapter.fetch(i, aoi) for i in items]
+    from concurrent.futures import ThreadPoolExecutor
+    errs: list[str] = []
+
+    def one(it: dict[str, Any]) -> Any:
+        try:
+            return adapter.fetch(it, aoi)
+        except Exception as e:  # noqa: BLE001
+            errs.append(f"{it.get('id')}: {type(e).__name__}: {e}"[:200])
+            return None
+    with ThreadPoolExecutor(max_workers=get_settings().imagery_workers) as ex:
+        out = [a for a in ex.map(one, items) if a is not None]
+    if items and not out:
+        raise NotConfigured(f"No {adapter.sensor} scene could be read ({len(errs)} failed). First error: {errs[0]}")
+    return out
+
+
 def run_cutoff(db: Session, plot: Plot, user: User | None = None, adapter_name: str | None = None) -> PlotResult:
     adapter = get_cutoff_adapter(adapter_name)
     out = adapter.check(plot_key(plot), plot.geometry, plot.properties or {})
@@ -79,6 +102,7 @@ def run_monitoring(db: Session, plot: Plot, user: User | None = None, since: dat
     get_settings()
     until = until or date.today()
     since = since or BASELINE_START
+    settings = get_settings()
     aoi = shape(plot.geometry)
     key = plot_key(plot)
     s2, s1 = Sentinel2Adapter(), Sentinel1Adapter()
@@ -93,10 +117,21 @@ def run_monitoring(db: Session, plot: Plot, user: User | None = None, since: dat
                          acquired=datetime.fromisoformat(p["datetime"]),
                          processing_level=p["processing_level"], cost_eur=p["cost_eur"],
                          licence=p["licence"], stac=it))
-    a2 = [s2.fetch(i, aoi) for i in items2]
-    a1 = [s1.fetch(i, aoi) for i in items1]
+    a2 = fetch_assets(s2, items2, aoi)
+    a1 = fetch_assets(s1, items1, aoi)
     eval_since = max(since, date(2021, 1, 1))
-    det = run_detectors(a2, a1, plot.geometry, eval_since)
+    forest, gate = None, "none (offline)"
+    if s2.mode == "stac" and settings.forest_gate:
+        try:
+            from .adapters.cutoff import HansenAdapter
+            h = HansenAdapter()
+            forest, gate = h.forest_mask(aoi, GRID), f"hansen {h.version} tc>={h.tc_min}%"
+            if not forest.any():
+                gate += " (no forest at cut-off: nothing to flag)"
+        except Exception as e:  # noqa: BLE001  gate unavailable: run ungated but say so
+            gate = f"unavailable ({type(e).__name__}): ungated, expect false positives on cropland"
+    det = run_detectors(a2, a1, plot.geometry, eval_since, forest=forest)
+    det.parameters["forest_gate"] = gate
     run = CheckRun(plot_id=plot.id, type="monitoring", adapter="sentinel-1+sentinel-2/" + s2.mode,
                    algorithm_version=ALGORITHM_VERSION, parameters=det.parameters,
                    inputs=det.scene_ids + [i for i in det.inputs if i not in det.scene_ids],

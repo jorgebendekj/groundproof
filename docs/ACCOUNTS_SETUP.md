@@ -6,7 +6,7 @@ Rule: secrets go only in the `.env` file on the machine that runs GroundProof. N
 | # | What | Why | Where | `.env` | Cost |
 |---|---|---|---|---|---|
 | 1 | Strong secrets | login security | generate locally | `JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `DEMO_SEED=false` | free |
-| 2 | Real cut-off data | replaces synthetic values | nothing to create (Hansen data is public, CC BY 4.0) | `CUTOFF_ADAPTER=hansen` and `pip install -e "api[hansen]"` | free |
+| 2 | Real cut-off data AND real satellite monitoring | replaces all synthetic values | nothing to create: Hansen (CC BY 4.0), Sentinel-2 (Earth Search) and Sentinel-1 (Planetary Computer) are public | `CUTOFF_ADAPTER=hansen`, `IMAGERY_MODE=stac`, and `pip install -e "api[hansen]"` | free |
 | 3 | Server + domain (EU) | clients need a link | any EU VPS (Hetzner, OVH, Scaleway...) + a domain/subdomain DNS A record | `DOMAIN`, `PUBLIC_BASE_URL` | ~5-15 EUR/month + domain |
 | 4 | Email sender (SMTP) | invite/delivery emails (optional: you can copy-paste links by hand) | Resend, Brevo, Postmark, or your Google Workspace SMTP | `SMTP_HOST/PORT/USER/PASSWORD/FROM` | free tiers exist |
 
@@ -19,7 +19,8 @@ Step 3 details (summary; full steps in `deploy/README.md`): create the VPS (Ubun
 |---|---|---|
 | **Anthropic API key** | AI explanations/assistant with Claude | console.anthropic.com > API keys > create. `.env`: `ANTHROPIC_API_KEY`, `AI_PROVIDER=anthropic`. Facts about plots (not raw geometry) are sent to Anthropic: check your data terms first. |
 | **Google Earth Engine** (service account) | Whisp (richer commodity risk columns) | cloud.google.com > new project > enable Earth Engine API > register the project for Earth Engine (commercial use needs a paid licence) > IAM > service account > JSON key. `.env`: `GEE_SERVICE_ACCOUNT_JSON=/path/key.json`, `CUTOFF_ADAPTER=whisp`, `pip install -e "api[real]"`. Untested live: test on 5 known plots before use. |
-| **Copernicus Data Space** account | real Sentinel imagery search | dataspace.copernicus.eu > register. `.env`: `CDSE_USERNAME`, `CDSE_PASSWORD`. Pixel reading still needs to be built (not possible in my sandbox). |
+| **Planetary Computer key** | higher rate limits on Sentinel-1 (works without) | planetarycomputer.microsoft.com/account/request. `.env`: `PC_SUBSCRIPTION_KEY` |
+| **Copernicus Data Space** account | not needed any more (Sentinel data already flows from the free catalogues above) | only if you later want the official CDSE archive |
 | **NASA FIRMS key** | fire layer | firms.modaps.eosdis.nasa.gov/api/map_key | 
 | **C2PA certificate** | trusted signing of field photos | buy from a C2PA-trusted CA. `.env`: `C2PA_CERT_PATH`, `C2PA_KEY_PATH`. Until then evidence is signed with a development key and labelled as such. |
 | **ICEYE** | commercial SAR tasking | partner agreement with ICEYE. No real adapter exists yet. |
@@ -27,3 +28,6 @@ Step 3 details (summary; full steps in `deploy/README.md`): create the VPS (Ubun
 
 ## Do NOT need
 Stripe/payments (invoice manually), a database service (SQLite is enough for pilots, with nightly backup), Redis/MinIO (unused), Google Maps keys.
+
+## Check that the real data path works (no keys): `make validate-real`
+Runs three plots with known ground truth (a forest block cleared in 2022, farmland, intact forest) through the real Sentinel-2/Sentinel-1/Hansen path and prints PASS or FAIL. Needs internet and the `hansen` extra. First run takes a few minutes (scenes are cached afterwards). If your firewall is strict, allow: `earth-search.aws.element84.com`, `sentinel-cogs.s3.us-west-2.amazonaws.com`, `planetarycomputer.microsoft.com`, `sentinel1euwestrtc.blob.core.windows.net`, `storage.googleapis.com`.

@@ -12,7 +12,7 @@ PLOT = box(-55.0010, -12.0010, -55.0000, -12.0000)  # ~40x40 px at 0.00025 deg
 
 
 def reader_for(loss, tree):
-    def _r(layer, tile, bounds):
+    def _r(layer, tile, bounds, shape=None):
         n = 40
         arr = {"lossyear": loss, "treecover2000": tree}[layer]
         tr = Affine(0.00025, 0, -55.0010, 0, -0.00025, -12.0000)

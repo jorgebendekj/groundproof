@@ -24,3 +24,6 @@ Shared design system (`ui/ui.css`, light/dark, served at `/ui/`) used by the con
 Added: pre-audit engine and reports (EN/PL/DE/ES), public intake `/request/`, delivery gate and 48 h SLA, sales pipeline (55 company-level targets), pilots and proposal PDF, pricing, user/org admin with forced password change, login throttle, optional SMTP, field app in EN/ES/PT, real Hansen cut-off adapter, synthetic-data guard, prod deploy files and backup script.
 Verified: pytest (see below), ruff, mypy, Playwright `pilot.spec.cjs` (full pilot flow, phone layout, no console errors), field app in 3 locales, worker skips inbound orgs, backup core logic, Hansen adapter on live tiles.
 Not verified: docker compose (both files), Alembic 0002 on PostgreSQL, SMTP sending, real Sentinel pixels, Whisp, C2PA, a real Claude call.
+
+## Real imagery pass
+Sentinel-2 (Earth Search) and Sentinel-1 RTC (Planetary Computer) now read for real, no keys; Hansen forest gate; detector hardened on live data. Verified: `make validate-real` (3/3 PASS), full API run on a real database in stac+hansen mode with DEMO_SEED=false, 75 tests. Still unverified: runs over many plots at scale (first-run time per plot is about 1.5 min uncached, 10 s cached), Whisp, C2PA, a real Claude call, docker compose.

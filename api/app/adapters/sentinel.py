@@ -26,7 +26,7 @@ class _SentinelBase:
     def __init__(self, mode: str | None = None, stac_url: str | None = None):
         s = get_settings()
         self.mode = mode or s.imagery_mode
-        self.stac_url = stac_url or s.stac_url
+        self.stac_url = stac_url or (s.stac_url_s1 if self.kind == "sar" else s.stac_url)
 
     # --- paid-only methods are not applicable ---
     def quote(self, aoi: BaseGeometry, window: TimeWindow, mode: str) -> Quote:
@@ -41,6 +41,9 @@ class _SentinelBase:
     def search(self, aoi: BaseGeometry, start: date, end: date, **filters: Any) -> list[dict[str, Any]]:
         if self.mode == "stac":
             return self._stac_search(aoi, start, end, **filters)
+        if not get_settings().synthetic_allowed:
+            raise NotConfigured("Imagery is in offline (synthetic) mode, which is only allowed with DEMO_SEED=true. "
+                                "Set IMAGERY_MODE=stac for real Sentinel data.")
         key = filters.get("plot_key", "plot")
         sc = syn.scenario_for(key, filters.get("props"))
         items = []
@@ -56,16 +59,34 @@ class _SentinelBase:
         return items
 
     def _stac_search(self, aoi: BaseGeometry, start: date, end: date, **filters: Any) -> list[dict[str, Any]]:
-        body = {"collections": [self.collection], "bbox": list(aoi.bounds),
-                "datetime": f"{start.isoformat()}/{end.isoformat()}", "limit": 100}
+        from .rasters import aoi_bbox
+        url = self.stac_url.rstrip("/")
+        body: dict[str, Any] = {"collections": [self.collection], "bbox": list(aoi_bbox(aoi)),
+                                "datetime": f"{start.isoformat()}T00:00:00Z/{end.isoformat()}T23:59:59Z", "limit": 100}
         if self.kind == "optical":
-            body["query"] = {"eo:cloud_cover": {"lt": filters.get("max_cloud", 80)}}
+            body["query"] = {"eo:cloud_cover": {"lt": filters.get("max_cloud", 60)}}
+        feats: list[dict[str, Any]] = []
         try:
-            r = httpx.post(f"{self.stac_url.rstrip('/')}/search", json=body, timeout=30)
-            r.raise_for_status()
+            for _ in range(60):   # hard page cap: 6000 items
+                r = httpx.post(f"{url}/search", json=body, timeout=60)
+                r.raise_for_status()
+                j = r.json()
+                feats += j.get("features", [])
+                nxt = next((ln for ln in j.get("links", []) if ln.get("rel") == "next"), None)
+                if not nxt or not j.get("features"):
+                    break
+                body = {**body, **(nxt.get("body") or {})} if nxt.get("body") else body
+                if not nxt.get("body"):
+                    break
         except httpx.HTTPError as e:
-            raise NotConfigured(f"STAC search failed ({self.stac_url}): {e}") from e
-        return r.json().get("features", [])
+            raise NotConfigured(f"STAC search failed ({url}): {type(e).__name__}: {e}") from e
+        if self.kind == "sar":
+            feats = _one_orbit(feats)
+        for f in feats:
+            f.setdefault("collection", self.collection)
+            f["properties"].update({"provider": "copernicus", "sensor": self.sensor, "processing_level": self.level,
+                                    "cost_eur": 0.0, "licence": S2_LICENCE, "attribution": ATTRIB})
+        return sorted(feats, key=lambda f: f["properties"]["datetime"])
 
     def fetch(self, item: dict[str, Any], aoi: BaseGeometry) -> Asset:
         p = item["properties"]
@@ -81,9 +102,22 @@ class _SentinelBase:
                              {"attribution": ATTRIB})
             return Asset(item["id"], "sar", syn.as_dt(when), syn.sar_scene(key, sc, when),
                          {"attribution": ATTRIB})
-        raise NotConfigured(
-            "Real raster reads need the 'real' extras (rasterio, odc-stac) and a signed asset URL; "
-            "see docs/HANDOVER.md for switching from offline to STAC mode.")
+        if self.mode != "stac":
+            raise NotConfigured("IMAGERY_MODE must be 'stac' to read real scenes")
+        from . import rasters
+        arrays = rasters.read_s2(item, aoi) if self.kind == "optical" else rasters.read_s1(item, aoi)
+        return Asset(item["id"], self.kind, syn.as_dt(when), arrays,
+                     {"attribution": ATTRIB, "source": "stac", "scene_cloud_cover": p.get("eo:cloud_cover")})
+
+
+def _one_orbit(feats: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """SAR backscatter is only comparable within one orbit geometry: keep the most frequent (direction, relative orbit)."""
+    from collections import Counter
+    key = lambda f: (f["properties"].get("sat:orbit_state"), f["properties"].get("sat:relative_orbit"))  # noqa: E731
+    if not feats:
+        return feats
+    best = Counter(key(f) for f in feats).most_common(1)[0][0]
+    return [f for f in feats if key(f) == best]
 
 
 class Sentinel2Adapter(_SentinelBase):
@@ -91,4 +125,4 @@ class Sentinel2Adapter(_SentinelBase):
 
 
 class Sentinel1Adapter(_SentinelBase):
-    id, sensor, kind, collection, step, level = "sentinel-1", "S1", "sar", "sentinel-1-grd", 12, "GRD"
+    id, sensor, kind, collection, step, level = "sentinel-1", "S1", "sar", "sentinel-1-rtc", 12, "RTC"

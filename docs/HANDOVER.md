@@ -12,8 +12,8 @@
 | Free pre-audit (upload, rules, anonymisation, EN/PL/DE/ES PDF, DDS GeoJSON, 48 h timer, delivery gate, client status page, public intake) | Built, 25 automated tests + browser test |
 | Sales pipeline, pilots, proposal PDF, pricing, user/org admin | Built and tested |
 | Cut-off indicator on **real** data (Hansen GFC) | Built; run live against real tiles; unit-tested offline. Not validated against a ground-truth polygon set: do this on 20-30 known plots before promising accuracy |
-| Sentinel-1/2 **pixel monitoring** | **Still synthetic.** Needs a machine with open internet to build/test (STAC catalogues are blocked in my sandbox). Do not sell as live monitoring yet |
-| Whisp / Earth Engine | Adapter written, never run live (needs your licensed account) |
+| Sentinel-1/2 **pixel monitoring** | **Real, no keys** (`IMAGERY_MODE=stac`): Earth Search S2 + Planetary Computer S1 RTC, windowed COG reads, SCL cloud mask, Hansen forest gate, distinct-date persistence. Verified live on 3 ground-truth plots (`make validate-real`, and through the full API with a real database): cleared forest found (13.8 ha vs Hansen ~14.9 ha, onset 26 Apr 2022, radar -4 dB corroborates), farmland and intact forest quiet. Two false-alarm causes were found and fixed during live testing (see D-27, D-28, D-30). **Validated on 3 plots only**: measure precision/recall on 50+ plots before promising accuracy |
+| Whisp / Earth Engine | Adapter written, never run live (needs your licensed account). Not required: Hansen covers the cut-off screening |
 | C2PA | Signed with a dev key; real certificate path untested |
 | docker compose (full + prod) | Written, never run (no Docker daemon) |
 | GEV overlay, AlphaEarth, ICEYE real adapter | Not done |
