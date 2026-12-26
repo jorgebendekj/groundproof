@@ -42,7 +42,7 @@ ul.why{margin:6px 0 0;padding-left:18px}ul.why li{margin:2px 0}
 <header class="topbar" id="top" hidden>
   <div class="brand"><div class="logo" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9M12 9c0-3 2-5 6-5 0 4-2 6-6 5M12 13c0-2-1.5-4-5-4 0 3 1.5 5 5 4"/></svg></div>GroundProof</div>
   <span class="grow"></span><span id="who" class="muted small"></span>
-  <button class="btn sm" id="tour" hidden>▶ Tour</button><button class="btn sm" id="out">Sign out</button>
+  <button class="btn sm" id="tour" hidden>▶ Tour</button><button class="btn sm" id="pwbtn">Password</button><button class="btn sm" id="out">Sign out</button>
 </header>
 
 <main id="app" hidden>
@@ -72,7 +72,7 @@ async function api(p,o={}){const r=await fetch('/api'+p,{...o,headers:{Authoriza
  if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error(typeof j.detail==='string'?j.detail:'Request failed ('+r.status+')')}
  return r.headers.get('content-type')?.includes('json')?r.json():r.blob()}
 async function act(btn,fn,ok){const t=btn.innerHTML;btn.disabled=true;btn.innerHTML='<span class="spinner"></span>';try{await fn();ok&&toast(ok)}catch(e){toast(e.message,true)}finally{btn.disabled=false;btn.innerHTML=t}}
-async function download(path,name,btn){await act(btn,async()=>{const b=await api(path);const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click()},'Download started')}
+async function download(path,name,btn){await act(btn,async()=>{const r=await fetch('/api'+path,{headers:{Authorization:'Bearer '+token}});if(r.status===401){logout();throw new Error('Session expired, please sign in again')}if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error(typeof j.detail==='string'?j.detail:'Download failed ('+r.status+')')}const b=await r.blob();const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click()},'Download started')}
 
 /* ---- auth ---- */
 fetch('/health').then(r=>r.json()).then(h=>{if(h.demo)$('#demo').hidden=false}).catch(()=>{});
@@ -80,13 +80,13 @@ document.querySelectorAll('#demo [data-u]').forEach(b=>b.onclick=()=>{$('#em').v
 $('#lf').onsubmit=async e=>{e.preventDefault();await act($('#lgo'),async()=>{const r=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:$('#em').value.trim(),password:$('#pw').value})});
  if(!r.ok)throw new Error('Wrong email or password');const j=await r.json();token=j.access_token;sessionStorage.gpTok=token;await boot()})};
 function logout(){token=null;sessionStorage.removeItem('gpTok');$('#login').hidden=false;$('#top').hidden=$('#app').hidden=true}
-$('#out').onclick=logout;
+$('#out').onclick=logout;$('#pwbtn').onclick=()=>setTab('account');
 async function boot(){me=await api('/auth/me');if(me.role==='field_partner'){location.href='/field/';return}
  $('#login').hidden=true;$('#top').hidden=$('#app').hidden=false;$('#who').textContent=me.email+' · '+me.role.replace('_',' ');
  const staff=['admin','analyst'].includes(me.role);
- const tabs=[['plots','Plots'],...(staff?[['review','Review']]:[]),['suppliers','Suppliers'],...(staff?[['tasking','Tasking']]:[]),['assistant','Assistant'],['upload','Upload']];
+ const tabs=[['plots','Plots'],['preaudit','Pre-audit'],...(staff?[['pipeline','Pipeline']]:[]),...(staff?[['review','Review']]:[]),['suppliers','Suppliers'],...(staff?[['tasking','Tasking']]:[]),['assistant','Assistant'],['upload','Upload'],...(me.role==='admin'?[['admin','Admin']]:[])];
  $('#tabs').innerHTML=tabs.map(([k,l])=>`<button class="tab" role="tab" data-t="${k}" aria-selected="${k===tab}">${l}</button>`).join('');
- document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>setTab(b.dataset.t));await loadPlots();setTab(tab)}
+ document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>setTab(b.dataset.t));await loadPlots();if(me.must_change_password){tab='account';toast('Please choose your own password')}setTab(tab)}
 function setTab(t){tab=t;document.querySelectorAll('.tab').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));render()}
 
 /* ---- map ---- */
@@ -117,7 +117,7 @@ function flyTo(id){const f=plots.find(p=>p.properties.id===id);if(!f)return;cons
  view=[Math.min(...xs)-pad,Math.min(...ys)-pad*.6,(w+2*pad),(w+2*pad)*.6];drawMap()}
 
 /* ---- panel ---- */
-function render(){const p=$('#panel');({plots:viewPlots,review:viewReview,suppliers:viewSuppliers,tasking:viewTasking,assistant:viewAssistant,upload:viewUpload})[tab](p)}
+function render(){const p=$('#panel');const V={plots:viewPlots,review:viewReview,suppliers:viewSuppliers,tasking:viewTasking,assistant:viewAssistant,upload:viewUpload};(V[tab]||window.GP.views[tab])(p)}
 const loading=p=>p.innerHTML='<div class="stack"><div class="skeleton" style="height:22px;width:60%"></div><div class="skeleton" style="height:90px"></div><div class="skeleton" style="height:90px"></div></div>';
 const empty=(t,s)=>`<div class="empty"><b>${t}</b>${s||''}</div>`;
 async function pick(id){sel=id;tab='plots';document.querySelectorAll('.tab').forEach(b=>b.setAttribute('aria-selected',b.dataset.t==='plots'));drawMap();await viewPlots($('#panel'))}
@@ -196,5 +196,7 @@ async function step(i){const cap=$('#caption');if(i>=STEPS.length){cap.classList
  if(!f){toast('Demo plots not loaded. Run: python -m app.demo',true);return}flyTo(f.properties.id);await pick(f.properties.id);
  cap.classList.remove('hidden');cap.innerHTML=`<div class="stack"><div><b>${t}</b><div class="small muted">${s}</div></div><div class="row"><button class="btn sm primary" id="nx">${i<STEPS.length-1?'Next':'Finish'}</button><button class="btn sm" id="sk">Close</button></div></div>`;
  $('#nx').onclick=()=>step(i+1);$('#sk').onclick=()=>cap.classList.add('hidden')}
+window.GP={api,act,download,toast,esc,md,loading,empty,setTab,me:()=>me};
 if(token)boot().catch(()=>logout());else logout();
-</script></body></html>
+</script>
+<script type="module" src="/console/pilot.js"></script></body></html>

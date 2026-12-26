@@ -19,3 +19,8 @@ Next: run compose on a machine with Docker; wire GEV overlay; real STAC reads; r
 
 ## UX pass
 Shared design system (`ui/ui.css`, light/dark, served at `/ui/`) used by the console and the field app. Console: sign-in with demo shortcuts, pan/zoom map with status filters, tabs (Plots, Review, Suppliers, Tasking, Upload) by role, toasts, loading/empty/error states, PDF/JSON downloads, field-partner assignment, user-paced guided tour. Field app: mobile-first 3-step capture flow, GPS quality hints, online/offline indicator, upload queue. `console/tests/smoke.spec.cjs` drives all of this in Chromium (desktop + iPhone 13) and passed; it also caught-by-review a scoring bug (fixed + regression test): scoring treated its own recomputed result as the baseline cutoff, so rejecting an alert left a plot "cleared".
+
+## Pilot-readiness pass (go-to-market pack)
+Added: pre-audit engine and reports (EN/PL/DE/ES), public intake `/request/`, delivery gate and 48 h SLA, sales pipeline (55 company-level targets), pilots and proposal PDF, pricing, user/org admin with forced password change, login throttle, optional SMTP, field app in EN/ES/PT, real Hansen cut-off adapter, synthetic-data guard, prod deploy files and backup script.
+Verified: pytest (see below), ruff, mypy, Playwright `pilot.spec.cjs` (full pilot flow, phone layout, no console errors), field app in 3 locales, worker skips inbound orgs, backup core logic, Hansen adapter on live tiles.
+Not verified: docker compose (both files), Alembic 0002 on PostgreSQL, SMTP sending, real Sentinel pixels, Whisp, C2PA, a real Claude call.

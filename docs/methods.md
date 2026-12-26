@@ -20,3 +20,16 @@ Optical hit: 0.65, +0.20 if radar corroborates, +0.10 if >=3 hits (cap 0.95). Ra
 
 ## Offline synthetic world
 Scenarios (stable crop, stable forest, cleared post-2020, partial clearing, cloudy/unknown, cleared pre-2020) derive from plot properties or a hash of the plot id. It validates the pipeline, **not** the accuracy of the detectors on real imagery.
+
+## Pre-audit rules (`preaudit-1.0`, `api/app/analytics/preaudit.py`)
+Run per batch (10-50 plots). Each finding: code, severity (fail / review / info), message, parameters. Verdict = worst severity (fail, review, else pass).
+- Geometry: `GEOM_INVALID`, `GEOM_REPAIRED`, `FEW_VERTICES`, `SYNTHETIC_SHAPE` (circularity >=0.95 with >=12 vertices, or a perfect square), `LOW_PRECISION` (<6 decimals), `TINY_AREA` (<0.1 ha), `HUGE_AREA` (>5000 ha).
+- EUDR form: `POINT_TOO_LARGE` (a plot of >=4 ha given as a point), `POINT_NO_AREA`.
+- Location: `COUNTRY_MISMATCH`, `COORD_SWAPPED` (country bounding boxes: coarse, can miss border cases).
+- Duplicates (STRtree index): `DUPLICATE` (IoU >=0.95), `OVERLAP_HIGH` (>=50 % of the smaller plot, fail), `OVERLAP_LOW` (>=10 %, review); flagged across suppliers too.
+- Metadata: `MISSING_META` (producer, country, production date), `AREA_MISMATCH` (declared vs computed area >25 %).
+- Cut-off: `CUTOFF_RISK`, `CUTOFF_UNDETERMINED` from the configured cut-off adapter.
+Escalation hint: `sar` when the cut-off signal is ambiguous (confidence <0.8) and no dispute exists; `field` for disputes, duplicates, high overlap, coordinate problems, point too large, cut-off risk or synthetic shapes. All thresholds are in `PARAMS` and stored with each batch for reproducibility. They are starting values, not calibrated on real data.
+
+## Cut-off with Hansen GFC (`CUTOFF_ADAPTER=hansen`)
+Reads `lossyear` and `treecover2000` windows (10x10 degree tiles, 30 m) of the Hansen/UMD/Google/USGS/NASA Global Forest Change release set in `HANSEN_VERSION`. Pixels of the plot with tree cover >= `HANSEN_TREE_COVER_PCT` (default 30 %) in 2000 and `lossyear` >= 21 (2021 onwards) are counted as post-cut-off loss. >= ~0.09 ha (about one pixel) => `at_risk` (confidence 0.6, or 0.8 from 1 ha); otherwise `compliant` (0.75-0.8). Read errors, missing tiles and sub-pixel plots => `undetermined`, confidence 0. Limits: data ends with the release year; loss includes fire and plantation harvest; 30 m cannot resolve plots under ~1 ha; forest definition differs from the EUDR definition (FAO, 10 % canopy, 0.5 ha). Treat as a screening indicator. Verified live on real tiles (intact forest: no loss; frontier area: loss; tile-edge plot spanning two tiles handled; ocean: undetermined). CC BY 4.0 attribution is stored with each result.

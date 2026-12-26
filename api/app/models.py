@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -13,6 +13,7 @@ def now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 
 
+INBOUND_ORG_SUFFIX = " (inbound)"  # free-sample orgs created by the public form; not monitored daily
 ROLES = ("admin", "analyst", "buyer", "field_partner")
 PLOT_STATUSES = ("compliant", "at_risk", "cleared_after_2020", "undetermined")
 ALERT_STATES = ("new", "confirmed", "rejected", "needs_field_check")
@@ -32,6 +33,8 @@ class User(Base):
     role: Mapped[str] = mapped_column(String(20))
     organization_id: Mapped[int | None] = mapped_column(ForeignKey("organization.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
 
 
 class Supplier(Base):
@@ -163,6 +166,94 @@ class Scene(Base):
     cost_eur: Mapped[float] = mapped_column(Float, default=0.0)
     licence: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     stac: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+
+
+PREAUDIT_STATUSES = ("received", "processing", "ready_for_review", "delivered")
+PROSPECT_STATUSES = ("new", "contacted", "replied", "call_booked", "preaudit_running", "preaudit_delivered",
+                     "pilot_proposed", "pilot_won", "lost", "parked")
+PILOT_STATUSES = ("proposed", "deposit_paid", "running", "delivered", "invoiced", "cancelled")
+
+
+class Prospect(Base):
+    """Sales pipeline entry (company level). Contacts are typed in by staff; nothing is scraped."""
+    __tablename__ = "prospect"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    company: Mapped[str] = mapped_column(String(200))
+    tier: Mapped[str] = mapped_column(String(10), default="1")  # 1 operator | 2 origin coop | 3 channel
+    track: Mapped[str] = mapped_column(String(30), default="primary_operator")  # primary_operator | channel | origin
+    country: Mapped[str | None] = mapped_column(String(2))
+    hub: Mapped[str | None] = mapped_column(String(120))
+    segment: Mapped[str | None] = mapped_column(String(200))
+    persona: Mapped[str | None] = mapped_column(String(200))
+    angle: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(30), default="new")
+    next_step: Mapped[str | None] = mapped_column(String(300))
+    next_step_at: Mapped[datetime | None] = mapped_column(DateTime)
+    notes: Mapped[str | None] = mapped_column(Text)
+    contacts: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    activity: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    verified: Mapped[bool] = mapped_column(Boolean, default=True)  # False = source marked [UNVERIFIED]
+    source: Mapped[str] = mapped_column(String(40), default="manual")  # manual | research | inbound
+    organization_id: Mapped[int | None] = mapped_column(ForeignKey("organization.id"))
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("user.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=now, onupdate=now)
+
+
+class PreAudit(Base):
+    """A batch of plots run through the pre-audit (dedup, metadata, cut-off, exception list)."""
+    __tablename__ = "preaudit"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organization.id"), index=True)
+    prospect_id: Mapped[int | None] = mapped_column(ForeignKey("prospect.id"))
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("user.id"))
+    status: Mapped[str] = mapped_column(String(20), default="received")
+    anonymize: Mapped[bool] = mapped_column(Boolean, default=True)
+    language: Mapped[str] = mapped_column(String(5), default="en")
+    source_file: Mapped[str | None] = mapped_column(String(300))
+    commodity: Mapped[str | None] = mapped_column(String(30))
+    country: Mapped[str | None] = mapped_column(String(2))
+    summary: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    parameters: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    contact: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)  # inbound requests only
+    share_token: Mapped[str | None] = mapped_column(String(64), unique=True)
+    dds_reference: Mapped[str | None] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    due_at: Mapped[datetime | None] = mapped_column(DateTime)
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+class PreAuditItem(Base):
+    __tablename__ = "preaudit_item"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    preaudit_id: Mapped[int] = mapped_column(ForeignKey("preaudit.id"), index=True)
+    plot_id: Mapped[int | None] = mapped_column(ForeignKey("plot.id"))
+    pseudonym: Mapped[str] = mapped_column(String(60))
+    source_ref: Mapped[str | None] = mapped_column(String(200))  # original id; staff/owner only
+    row_index: Mapped[int] = mapped_column(Integer)
+    verdict: Mapped[str] = mapped_column(String(10))  # pass | review | fail
+    escalation: Mapped[str] = mapped_column(String(10), default="none")  # none | field | sar
+    findings: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    metrics: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+
+
+class Pilot(Base):
+    """A commercial engagement (paid pilot) with an organization."""
+    __tablename__ = "pilot"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    prospect_id: Mapped[int | None] = mapped_column(ForeignKey("prospect.id"))
+    organization_id: Mapped[int] = mapped_column(ForeignKey("organization.id"))
+    status: Mapped[str] = mapped_column(String(20), default="proposed")
+    plots_committed: Mapped[int] = mapped_column(Integer, default=50)
+    quote: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    price_eur: Mapped[float] = mapped_column(Float, default=0.0)
+    deposit_pct: Mapped[int] = mapped_column(Integer, default=40)
+    deposit_paid_at: Mapped[datetime | None] = mapped_column(DateTime)
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_by_id: Mapped[int | None] = mapped_column(ForeignKey("user.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 
 __all__ = [n for n in dir() if n[0].isupper() or n == "now"] + ["Boolean"]

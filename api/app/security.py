@@ -1,3 +1,5 @@
+import time
+from collections import defaultdict, deque
 from datetime import timedelta
 from typing import Annotated
 
@@ -12,6 +14,25 @@ from .db import get_db
 from .models import AuditLog, User, now
 
 bearer = HTTPBearer(auto_error=False)
+
+
+_attempts: dict[str, deque[float]] = defaultdict(deque)
+
+
+def rate_limit(key: str, limit: int, window_s: int, *, record: bool = True) -> None:
+    """In-memory sliding window (single process). Raises 429 when `limit` events happened in `window_s`."""
+    q = _attempts[key]
+    cutoff = time.monotonic() - window_s
+    while q and q[0] < cutoff:
+        q.popleft()
+    if len(q) >= limit:
+        raise HTTPException(429, "Too many attempts. Try again later.")
+    if record:
+        q.append(time.monotonic())
+
+
+def clear_rate_limit(key: str) -> None:
+    _attempts.pop(key, None)
 
 
 def hash_password(p: str) -> str:
@@ -42,7 +63,7 @@ def current_user(
     except jwt.PyJWTError as e:
         raise HTTPException(401, "Invalid token") from e
     user = db.get(User, int(data["sub"]))
-    if not user:
+    if not user or user.active is False:
         raise HTTPException(401, "Unknown user")
     return user
 

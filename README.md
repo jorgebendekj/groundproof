@@ -2,6 +2,9 @@
 
 Evidence to support due diligence (not certification) that supplier plots were not deforested after 31 Dec 2020.
 
+## Pilots (free 48 h pre-audit to paid pilot)
+See `docs/PILOT_PLAYBOOK.md`, `docs/ACCOUNTS_SETUP.md`, `deploy/README.md`. Public client intake page: `/request/`. Real cut-off data without keys: `CUTOFF_ADAPTER=hansen`. Pilot browser test: `make smoke-pilot`.
+
 ## Setup (Windows PowerShell)
 ```powershell
 git clone https://github.com/jorgebendekj/groundproof.git

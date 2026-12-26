@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Free EUDR plot pre-audit | GroundProof</title><meta name="color-scheme" content="light dark">
+<link rel="stylesheet" href="/ui/ui.css">
+<style>body{height:auto}main{max-width:620px;margin:0 auto;padding:20px 16px 60px}.hero{padding:8px 0 4px}.hero h1{font-size:26px;margin-bottom:8px}
+ul.tick{padding-left:20px;margin:8px 0}ul.tick li{margin:4px 0}textarea,select{font:15px var(--font)}.lang{display:flex;gap:6px;justify-content:flex-end}
+.ok{background:var(--ok-soft);border-color:var(--ok)}.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}</style></head><body>
+<header class="topbar"><div class="brand"><div class="logo" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9M12 9c0-3 2-5 6-5 0 4-2 6-6 5M12 13c0-2-1.5-4-5-4 0 3 1.5 5 5 4"/></svg></div>GroundProof</div>
+<span class="grow"></span><div class="lang" id="lang"></div></header>
+<main class="stack">
+ <section class="hero"><h1 id="h"></h1><p class="muted" id="sub"></p><ul class="tick" id="pts"></ul></section>
+ <form class="card stack" id="f" novalidate>
+  <div><label for="company" id="l_company"></label><input id="company" name="company" required minlength="2" autocomplete="organization"></div>
+  <div class="row"><div class="grow"><label for="contact_name" id="l_name"></label><input id="contact_name" name="contact_name" required autocomplete="name"></div>
+  <div class="grow"><label for="email" id="l_email"></label><input id="email" name="email" type="email" required autocomplete="email"></div></div>
+  <div class="row"><div class="grow"><label for="commodity" id="l_comm"></label><select id="commodity" name="commodity"><option value="soy">Soy / soy meal</option><option value="coffee">Coffee</option><option value="cocoa">Cocoa</option><option value="beef">Beef / leather</option><option value="timber">Timber</option><option value="palm">Palm oil</option></select></div>
+  <div class="grow"><label for="country" id="l_country"></label><select id="country" name="country"><option value="BR">Brazil</option><option value="PY">Paraguay</option><option value="BO">Bolivia</option><option value="AR">Argentina</option><option value="CO">Colombia</option><option value="PE">Peru</option><option value="EC">Ecuador</option><option value="ID">Indonesia</option><option value="GH">Ghana</option><option value="CI">Côte d'Ivoire</option></select></div></div>
+  <div><label for="file" id="l_file"></label><input id="file" name="file" type="file" accept=".geojson,.json,.zip,.csv" required><div class="small muted" id="h_file"></div></div>
+  <div class="hp" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
+  <label class="row" style="font-weight:500;align-items:flex-start"><input type="checkbox" id="consent" style="width:auto;min-height:0;margin-top:3px"><span id="l_consent"></span></label>
+  <button class="btn primary lg" id="go"></button><div class="small muted" id="legal"></div>
+ </form>
+ <div id="done" class="card ok stack" hidden></div>
+ <div class="disclaimer" id="disc"></div>
+</main><div class="toast-host" id="toasts"></div>
+<script>
+const T={
+ en:{h:"Free 48-hour pre-audit of 10 to 20 of your supplier plots",sub:"EUDR applies from 30 December 2026. Find the polygon problems before they block a shipment or a Due Diligence Statement.",
+  pts:["Duplicate and overlapping polygons, across suppliers","Missing metadata and shapes drawn around a centroid","Cut-off check against 31 December 2020","An exception list for plots that need field or radar verification"],
+  company:"Company",name:"Your name",email:"Work email",comm:"Commodity",country:"Country of origin",file:"Plots file (GeoJSON, zipped shapefile or CSV with lat/lon)",hfile:"10 to 20 plots, 2 MB max. Remove supplier names and personal data first; we pseudonymise the report.",
+  consent:"This file contains no personal data and I am allowed to share it for this check.",go:"Request free pre-audit",legal:"We use your details only to send you the result. Data stays in the EU or locally, access is logged, no third-party analytics.",
+  done:"Received. Your results are due within 48 hours.",save:"Keep this link to see the status and download the report:",disc:"Evidence to support due diligence under Regulation (EU) 2023/1115. Not a certification.",err:"Please complete all fields and tick the confirmation."},
+ pl:{h:"Bezpłatny pre-audyt 10 do 20 działek Twoich dostawców w 48 godzin",sub:"EUDR obowiązuje od 30 grudnia 2026. Znajdź problemy z poligonami, zanim zablokują dostawę lub oświadczenie DDS.",
+  pts:["Duplikaty i nakładające się poligony, także między dostawcami","Brakujące metadane i kształty rysowane wokół centroidu","Kontrola daty granicznej 31 grudnia 2020","Lista wyjątków do weryfikacji terenowej lub radarowej"],
+  company:"Firma",name:"Imię i nazwisko",email:"E-mail służbowy",comm:"Surowiec",country:"Kraj pochodzenia",file:"Plik z działkami (GeoJSON, spakowany shapefile lub CSV z lat/lon)",hfile:"10 do 20 działek, maks. 2 MB. Usuń najpierw nazwy dostawców i dane osobowe; raport jest spseudonimizowany.",
+  consent:"Plik nie zawiera danych osobowych i mam prawo go przekazać do tej kontroli.",go:"Poproś o bezpłatny pre-audyt",legal:"Twoje dane wykorzystamy wyłącznie do przesłania wyniku. Dane pozostają w UE lub lokalnie, dostęp jest rejestrowany, brak analityki podmiotów trzecich.",
+  done:"Przyjęto. Wyniki otrzymasz w ciągu 48 godzin.",save:"Zachowaj ten link, aby sprawdzić status i pobrać raport:",disc:"Materiał wspierający należytą staranność zgodnie z rozporządzeniem (UE) 2023/1115. Nie jest certyfikatem.",err:"Uzupełnij wszystkie pola i zaznacz potwierdzenie."},
+ de:{h:"Kostenlose 48-Stunden-Vorabprüfung von 10 bis 20 Ihrer Lieferantenflächen",sub:"Die EUDR gilt ab 30. Dezember 2026. Finden Sie Polygonfehler, bevor sie eine Lieferung oder eine Sorgfaltserklärung blockieren.",
+  pts:["Doppelte und überlappende Polygone, auch zwischen Lieferanten","Fehlende Metadaten und um einen Mittelpunkt gezeichnete Formen","Stichtagsprüfung zum 31. Dezember 2020","Ausnahmeliste für Flächen mit Feld- oder Radarprüfung"],
+  company:"Unternehmen",name:"Ihr Name",email:"Geschäftliche E-Mail",comm:"Rohstoff",country:"Ursprungsland",file:"Flächendatei (GeoJSON, gezippter Shapefile oder CSV mit lat/lon)",hfile:"10 bis 20 Flächen, max. 2 MB. Entfernen Sie vorher Lieferantennamen und personenbezogene Daten; der Bericht wird pseudonymisiert.",
+  consent:"Die Datei enthält keine personenbezogenen Daten und ich darf sie für diese Prüfung weitergeben.",go:"Kostenlose Vorabprüfung anfordern",legal:"Wir verwenden Ihre Angaben nur, um Ihnen das Ergebnis zu senden. Daten bleiben in der EU oder lokal, Zugriffe werden protokolliert, keine Analytics Dritter.",
+  done:"Eingegangen. Ihr Ergebnis liegt innerhalb von 48 Stunden vor.",save:"Bewahren Sie diesen Link auf, um Status und Bericht abzurufen:",disc:"Nachweis zur Unterstützung der Sorgfaltspflicht nach Verordnung (EU) 2023/1115. Keine Zertifizierung.",err:"Bitte alle Felder ausfüllen und die Bestätigung anhaken."},
+ es:{h:"Pre-auditoría gratuita en 48 horas de 10 a 20 parcelas de sus proveedores",sub:"La EUDR se aplica desde el 30 de diciembre de 2026. Encuentre los problemas de polígonos antes de que bloqueen un envío o una DDS.",
+  pts:["Polígonos duplicados y solapados, también entre proveedores","Metadatos faltantes y formas dibujadas alrededor de un centroide","Control de la fecha de corte del 31 de diciembre de 2020","Lista de excepciones para verificación en campo o por radar"],
+  company:"Empresa",name:"Su nombre",email:"Correo de trabajo",comm:"Materia prima",country:"País de origen",file:"Archivo de parcelas (GeoJSON, shapefile comprimido o CSV con lat/lon)",hfile:"10 a 20 parcelas, máx. 2 MB. Quite antes nombres de proveedores y datos personales; el informe se seudonimiza.",
+  consent:"El archivo no contiene datos personales y tengo permiso para compartirlo para esta revisión.",go:"Solicitar pre-auditoría gratuita",legal:"Usamos sus datos solo para enviarle el resultado. Los datos permanecen en la UE o localmente, el acceso se registra, sin analítica de terceros.",
+  done:"Recibido. Sus resultados estarán listos en 48 horas.",save:"Guarde este enlace para ver el estado y descargar el informe:",disc:"Evidencia de apoyo a la diligencia debida según el Reglamento (UE) 2023/1115. No es una certificación.",err:"Complete todos los campos y marque la confirmación."}};
+const $=s=>document.querySelector(s);let L=localStorage.gpLang||(navigator.language||'en').slice(0,2);if(!T[L])L='en';
+const toast=(m,e)=>{const d=document.createElement('div');d.className='toast'+(e?' err':'');d.textContent=m;$('#toasts').appendChild(d);setTimeout(()=>d.remove(),6000)};
+function paint(){const t=T[L];document.documentElement.lang=L;$('#h').textContent=t.h;$('#sub').textContent=t.sub;$('#pts').innerHTML=t.pts.map(x=>`<li>${x}</li>`).join('');
+ for(const[k,v]of Object.entries({company:t.company,name:t.name,email:t.email,comm:t.comm,country:t.country,file:t.file,consent:t.consent}))$('#l_'+k).textContent=v;
+ $('#h_file').textContent=t.hfile;$('#go').textContent=t.go;$('#legal').textContent=t.legal;$('#disc').textContent=t.disc;
+ $('#lang').innerHTML=Object.keys(T).map(k=>`<button type="button" class="chip btnlike ${k===L?'':'plain'}" data-l="${k}" style="${k===L?'background:var(--brand);color:var(--on-brand)':''}">${k.toUpperCase()}</button>`).join('');
+ document.querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{L=b.dataset.l;localStorage.gpLang=L;paint()})}
+paint();
+fetch('/api/public/config').then(r=>r.json()).then(c=>{if(!c.enabled){$('#f').hidden=true;toast('Not available',true)}}).catch(()=>{});
+$('#f').onsubmit=async e=>{e.preventDefault();const t=T[L],f=$('#f');if(!f.checkValidity()||!$('#consent').checked){toast(t.err,true);return}
+ const fd=new FormData(f);fd.set('consent','true');fd.set('language',L);$('#go').disabled=true;$('#go').innerHTML='<span class="spinner"></span>';
+ try{const r=await fetch('/api/public/preaudit-request',{method:'POST',body:fd});const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(typeof j.detail==='string'?j.detail:'Error '+r.status);
+  const url=location.origin+'/request/status.html?t='+encodeURIComponent(j.token)+'&lang='+L;f.hidden=true;const d=$('#done');d.hidden=false;
+  d.innerHTML='';const b=document.createElement('b');b.textContent=t.done;const p=document.createElement('div');p.textContent=t.save;const a=document.createElement('a');a.href=url;a.textContent=url;a.style.wordBreak='break-all';d.append(b,p,a)}
+ catch(err){toast(err.message,true);$('#go').disabled=false;$('#go').textContent=t.go}};
+</script></body></html>

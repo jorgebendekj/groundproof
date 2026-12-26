@@ -11,6 +11,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.4", "mypy>=1.10"]
 postgres = ["psycopg[binary]>=3.1"]
+hansen = ["rasterio>=1.3"]
 real = ["openforis-whisp", "pystac-client", "rasterio", "odc-stac", "c2pa-python"]
 
 [tool.ruff]

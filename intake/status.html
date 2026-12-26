@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pre-audit status | GroundProof</title><meta name="color-scheme" content="light dark"><link rel="stylesheet" href="/ui/ui.css">
+<style>body{height:auto}main{max-width:720px;margin:0 auto;padding:20px 16px 60px}</style></head><body>
+<header class="topbar"><div class="brand"><div class="logo" aria-hidden="true">G</div>GroundProof</div></header>
+<main class="stack" id="m"><div class="skeleton" style="height:80px"></div></main>
+<script>
+const $=s=>document.querySelector(s),q=new URLSearchParams(location.search),tok=q.get('t')||'',lang=['en','pl','de','es'].includes(q.get('lang'))?q.get('lang'):'en';
+const T={en:{prog:"In progress",due:"Due by",ready:"Your pre-audit is ready",pass:"pass",review:"review",fail:"fail",dds:"ready for DDS",pdf:"Download report (PDF)",exc:"Exceptions",none:"No exceptions: every plot passed.",nf:"This link is not valid.",wait:"We are reviewing your batch. This page updates when the report is ready.",plots:"plots"},
+ pl:{prog:"W toku",due:"Termin",ready:"Twój pre-audyt jest gotowy",pass:"zgodne",review:"do przeglądu",fail:"niezgodne",dds:"gotowe do DDS",pdf:"Pobierz raport (PDF)",exc:"Wyjątki",none:"Brak wyjątków: wszystkie działki zgodne.",nf:"Ten link jest nieprawidłowy.",wait:"Weryfikujemy Twoją partię. Strona zaktualizuje się, gdy raport będzie gotowy.",plots:"działek"},
+ de:{prog:"In Bearbeitung",due:"Fällig bis",ready:"Ihre Vorabprüfung ist fertig",pass:"bestanden",review:"prüfen",fail:"nicht bestanden",dds:"DDS-bereit",pdf:"Bericht herunterladen (PDF)",exc:"Ausnahmen",none:"Keine Ausnahmen: alle Flächen bestanden.",nf:"Dieser Link ist ungültig.",wait:"Wir prüfen Ihre Charge. Diese Seite aktualisiert sich, sobald der Bericht fertig ist.",plots:"Flächen"},
+ es:{prog:"En curso",due:"Fecha límite",ready:"Su pre-auditoría está lista",pass:"aprobadas",review:"revisar",fail:"no aprobadas",dds:"listas para DDS",pdf:"Descargar informe (PDF)",exc:"Excepciones",none:"Sin excepciones: todas las parcelas aprobadas.",nf:"Este enlace no es válido.",wait:"Estamos revisando su lote. Esta página se actualiza cuando el informe esté listo.",plots:"parcelas"}}[lang];
+const el=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};
+async function load(){const m=$('#m');m.innerHTML='';let r;try{r=await fetch(`/api/public/preaudit/${encodeURIComponent(tok)}?lang=${lang}`)}catch{m.append(el('div','Network error','card'));return}
+ if(!r.ok){m.append(el('div',T.nf,'card'));return}const d=await r.json();m.append(el('h1',d.name));
+ if(d.status!=='delivered'){const c=el('div',null,'card stack');c.append(el('b',T.prog),el('div',T.wait,'muted'),el('div',T.due+': '+new Date(d.due_at).toLocaleString()));m.append(c);setTimeout(load,60000);return}
+ const s=d.summary,c=el('div',null,'card stack');c.append(el('b',T.ready));const row=el('div',null,'row');
+ for(const[k,cls,n]of[['pass','compliant',s.pass],['review','at_risk',s.review],['fail','cleared_after_2020',s.fail]])row.append(el('span',n+' '+T[k],'chip '+cls));row.append(el('span',s.dds_ready_pct+'% '+T.dds,'chip plain'));c.append(row);
+ const a=el('a',T.pdf,'btn primary');a.href=`/api/public/preaudit/${encodeURIComponent(tok)}/report.pdf?lang=${lang}`;c.append(a);m.append(c);
+ m.append(el('h3',T.exc));const ex=d.plots.filter(p=>p.verdict!=='pass');if(!ex.length)m.append(el('div',T.none,'card'));
+ for(const p of ex){const k=el('div',null,'card stack');k.append(el('b',p.ref));const ul=el('ul',null,'why small');for(const f of p.findings)ul.append(el('li',f.text));k.append(ul);m.append(k)}
+ m.append(el('div',d.disclaimer,'disclaimer'))}
+load();
+</script></body></html>

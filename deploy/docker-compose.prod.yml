@@ -1,0 +1,33 @@
+# Single-server pilot deployment: HTTPS (Caddy, automatic certificates) + API/console + daily worker.
+# SQLite on a volume is enough for a handful of pilot clients; `deploy/backup.sh` copies it nightly.
+# NOT RUN in the authoring environment (no Docker daemon): see deploy/README.md "first start" and docs/PROGRESS.md.
+services:
+  app:
+    build: {context: .., dockerfile: api/Dockerfile}
+    restart: unless-stopped
+    env_file: [../.env]
+    environment:
+      DATABASE_URL: sqlite:////data/groundproof.db
+      STORAGE_DIR: /data/storage
+      DEMO_SEED: "false"
+    volumes: [data:/data]
+    healthcheck: {test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8000/health')"], interval: 15s, retries: 10}
+  worker:
+    build: {context: .., dockerfile: api/Dockerfile}
+    restart: unless-stopped
+    command: ["python", "-m", "workers.scheduler"]
+    env_file: [../.env]
+    environment:
+      DATABASE_URL: sqlite:////data/groundproof.db
+      STORAGE_DIR: /data/storage
+      DEMO_SEED: "false"
+    volumes: [data:/data]
+    depends_on: {app: {condition: service_healthy}}
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment: {DOMAIN: "${DOMAIN:?set DOMAIN in .env, e.g. app.yourcompany.com}"}
+    volumes: [./Caddyfile:/etc/caddy/Caddyfile:ro, caddy_data:/data, caddy_config:/config]
+    depends_on: [app]
+volumes: {data: {}, caddy_data: {}, caddy_config: {}}

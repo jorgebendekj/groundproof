@@ -89,6 +89,30 @@ def chk_c2pa():
     return (OK, "") if Path(c).is_file() and Path(k).is_file() else (INVALID, "file(s) not found")
 
 
+def chk_cutoff():
+    a = env("CUTOFF_ADAPTER") or "mock"
+    if a == "hansen":
+        try:
+            import rasterio  # noqa: F401
+        except ImportError:
+            return INVALID, "CUTOFF_ADAPTER=hansen but rasterio is missing: pip install -e 'api[hansen]'"
+        try:
+            r = httpx.head("https://storage.googleapis.com/earthenginepartners-hansen/GFC-2024-v1.12/"
+                           "Hansen_GFC-2024-v1.12_lossyear_10S_060W.tif", timeout=20)
+            return (OK, "real Hansen forest-loss data reachable") if r.status_code == 200 else (INVALID, f"HTTP {r.status_code}")
+        except httpx.HTTPError as e:
+            return SKIP, f"network: {type(e).__name__}"
+    if a == "mock":
+        return MISSING, "synthetic demo values only; set CUTOFF_ADAPTER=hansen for real data"
+    return OK, a
+
+
+def chk_public_url():
+    v = env("PUBLIC_BASE_URL")
+    return (MISSING, "client links/emails will lack a full URL") if not v else (OK, "") if v.startswith("https://") \
+        else (INVALID, "should start with https:// in production")
+
+
 def chk_smtp():
     h = env("SMTP_HOST")
     if not h:
@@ -122,7 +146,8 @@ def chk_gev():
     return (OK, "set: " + ", ".join(have)) if have else (MISSING, "optional; GEV falls back to keyless Esri imagery")
 
 
-CHECKS = [("JWT_SECRET", chk_jwt, "required"), ("ADMIN_PASSWORD", chk_admin, "required"),
+CHECKS = [("CUTOFF_ADAPTER", chk_cutoff, "required for real pilots"), ("PUBLIC_BASE_URL", chk_public_url, "production"),
+          ("JWT_SECRET", chk_jwt, "required"), ("ADMIN_PASSWORD", chk_admin, "required"),
           ("GEE_SERVICE_ACCOUNT_JSON", chk_gee, "optional (real Whisp)"), ("FIRMS_MAP_KEY", chk_firms, "optional"),
           ("CDSE_USERNAME/PASSWORD", chk_cdse, "optional"), ("PC_SUBSCRIPTION_KEY", chk_pc, "optional"),
           ("ANTHROPIC_API_KEY", chk_ai, "optional (AI layer)"), ("ICEYE_API_KEY", chk_iceye, "later"), ("C2PA_CERT_PATH/KEY_PATH", chk_c2pa, "production"),

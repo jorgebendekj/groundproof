@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -11,7 +12,17 @@ from ..adapters.base import NotConfigured
 from ..db import get_db
 from ..models import Organization, Plot, Supplier, User
 from ..schemas import LoginIn, RunIn
-from ..security import audit, current_user, make_token, require, verify_password
+from ..security import (
+    audit,
+    clear_rate_limit,
+    client_ip,
+    current_user,
+    hash_password,
+    make_token,
+    rate_limit,
+    require,
+    verify_password,
+)
 from ..services import run_cutoff, run_monitoring
 from .common import STAFF, get_plot_or_404, plot_out, visible_plot_query
 
@@ -21,17 +32,40 @@ MAX_UPLOAD = 25 * 1024 * 1024
 
 
 @router.post("/auth/login")
-def login(body: LoginIn, db: DB):
+def login(body: LoginIn, db: DB, request: Request):
+    key = f"login:{body.email.lower()}:{client_ip(request)}"
+    rate_limit(key, 8, 900, record=False)  # 8 failures per 15 min per email+IP
     u = db.scalars(select(User).where(User.email == body.email)).first()
-    if not u or not verify_password(body.password, u.password_hash):
+    if not u or u.active is False or not verify_password(body.password, u.password_hash):
+        rate_limit(key, 8, 900)
+        audit(db, None, "login_failed", "user", body.email[:100])
+        db.commit()
         raise HTTPException(401, "Invalid credentials")
+    clear_rate_limit(key)
     return {"access_token": make_token(u), "token_type": "bearer", "role": u.role,
-            "organization_id": u.organization_id}
+            "organization_id": u.organization_id, "must_change_password": bool(u.must_change_password)}
 
 
 @router.get("/auth/me")
 def me(user: Annotated[User, Depends(current_user)]):
-    return {"id": user.id, "email": user.email, "role": user.role, "organization_id": user.organization_id}
+    return {"id": user.id, "email": user.email, "role": user.role, "organization_id": user.organization_id,
+            "must_change_password": bool(user.must_change_password)}
+
+
+class PasswordIn(BaseModel):
+    current_password: str
+    new_password: str = Field(min_length=10, max_length=200)
+
+
+@router.post("/auth/change-password")
+def change_password(body: PasswordIn, db: DB, user: Annotated[User, Depends(current_user)]):
+    if not verify_password(body.current_password, user.password_hash):
+        raise HTTPException(403, "Current password is wrong")
+    user.password_hash = hash_password(body.new_password)
+    user.must_change_password = False
+    audit(db, user, "password_change", "user", user.id)
+    db.commit()
+    return {"ok": True}
 
 
 @router.post("/plots/upload")

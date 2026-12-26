@@ -11,7 +11,7 @@ from datetime import date, timedelta
 
 from app.bootstrap import init_db, seed
 from app.db import SessionLocal
-from app.models import Plot, User
+from app.models import INBOUND_ORG_SUFFIX, Organization, Plot, User
 from app.services import run_monitoring
 from sqlalchemy import select
 
@@ -24,7 +24,8 @@ def run_daily() -> dict[str, int]:
     with SessionLocal() as db:
         seed(db)
         admin = db.scalars(select(User).where(User.role == "admin")).first()
-        for p in db.scalars(select(Plot)).all():
+        skip = db.scalars(select(Organization.id).where(Organization.name.like(f"%{INBOUND_ORG_SUFFIX}"))).all()
+        for p in db.scalars(select(Plot).where(Plot.organization_id.not_in(skip))).all():
             try:
                 _, alert = run_monitoring(db, p, admin, since=date.today() - timedelta(days=30))
                 created += bool(alert)

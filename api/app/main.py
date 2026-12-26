@@ -12,7 +12,7 @@ from . import ALGORITHM_VERSION
 from .bootstrap import init_db, seed
 from .config import get_settings
 from .db import SessionLocal
-from .routers import ai, field, plots, review
+from .routers import admin, ai, field, plots, preaudits, public, review, sales
 
 
 @asynccontextmanager
@@ -31,6 +31,10 @@ app.include_router(plots.router, prefix="/api")
 app.include_router(review.router, prefix="/api")
 app.include_router(field.router, prefix="/api")
 app.include_router(ai.router, prefix="/api")
+app.include_router(preaudits.router, prefix="/api")
+app.include_router(sales.router, prefix="/api")
+app.include_router(admin.router, prefix="/api")
+app.include_router(public.router, prefix="/api")
 
 
 @app.get("/health")
@@ -43,7 +47,7 @@ def health():
 
 
 ROOT = Path(__file__).resolve().parents[2]
-for mount, rel in (("/console", "console/standalone"), ("/field", "field-app"), ("/ui", "ui")):
+for mount, rel in (("/console", "console/standalone"), ("/field", "field-app"), ("/ui", "ui"), ("/request", "intake")):
     d = ROOT / rel
     if d.is_dir():
         app.mount(mount, StaticFiles(directory=d, html=True), name=mount.strip("/"))

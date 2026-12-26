@@ -15,7 +15,11 @@ class Settings(BaseSettings):
     demo_seed: bool = True
     storage_dir: str = "./data/storage"
     # Adapters: "mock" is the default; "real" only works with credentials.
-    cutoff_adapter: str = "mock"          # mock | whisp
+    cutoff_adapter: str = "mock"          # mock | hansen | whisp
+    hansen_version: str = "GFC-2024-v1.12"   # Hansen/UMD Global Forest Change release (loss through 2024)
+    hansen_base_url: str = "https://storage.googleapis.com/earthenginepartners-hansen"
+    hansen_tree_cover_pct: int = 30       # tree-cover-2000 threshold that counts as forest baseline
+    hansen_min_loss_ha: float = 0.09      # about one 30 m pixel
     imagery_mode: str = "offline"         # offline | stac
     stac_url: str = "https://planetarycomputer.microsoft.com/api/stac/v1"
     gee_service_account_json: str = ""
@@ -35,6 +39,27 @@ class Settings(BaseSettings):
     ai_model: str = "claude-sonnet-5-5"
     ai_base_url: str = "https://api.anthropic.com"
     ai_max_tokens: int = 1200
+    # Pilot pricing (ASSUMPTIONS from the go-to-market pack; edit in .env, never hard-code in the UI)
+    pilot_min_plots: int = 50
+    pilot_max_plots: int = 100
+    pilot_min_price_eur: float = 2500.0
+    pilot_max_price_eur: float = 6000.0
+    pilot_extra_plot_eur: float = 50.0   # assumption: not in the source document
+    pilot_deposit_pct: int = 40          # document says 30-50 %
+    field_plot_eur: float = 90.0
+    sar_case_eur: float = 400.0
+    tier_b_year_eur: float = 27000.0
+    # Pre-audit
+    preaudit_sla_hours: int = 48
+    public_intake_enabled: bool = True
+    public_intake_max_plots: int = 50
+    public_base_url: str = ""            # e.g. https://app.example.com (used in emails/links)
+    # Email (optional). Without SMTP_HOST nothing is sent; the UI shows the text to copy instead.
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
     # C2PA / signing
     c2pa_cert_path: str = ""
     c2pa_key_path: str = ""
@@ -44,6 +69,11 @@ class Settings(BaseSettings):
     @classmethod
     def _empty_means_default(cls, v, info):
         return v if v else cls.model_fields[info.field_name].default
+
+    @property
+    def synthetic_allowed(self) -> bool:
+        """Synthetic (mock) cut-off values and offline imagery are only for demos. Never on real client data."""
+        return self.demo_seed
 
     @property
     def insecure_defaults(self) -> bool:
